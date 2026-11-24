@@ -1,0 +1,13 @@
+{% if v.online %}
+<a href="/status" class="api ok" title="A API respondeu em {{ v.ms }} ms">● API online</a>
+{% else %}
+<a href="/status" class="api off" title="{{ v.erro }}">● API offline</a>
+{% endif %}
+<div id="banner-api" hx-swap-oob="true">
+  {% if not v.online %}
+  <div class="container">
+    <p class="banner" role="alert"><strong>A API está indisponível.</strong> {{ v.erro }}
+      Este aviso será removido quando a conexão for restabelecida.</p>
+  </div>
+  {% endif %}
+</div>

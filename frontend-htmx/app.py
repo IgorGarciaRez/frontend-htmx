@@ -197,6 +197,52 @@ def erro_inesperado(e):
     return pagina_erro("Algo deu errado", msg, 500, tentar=True)
 
 
+# Dashboard e status
+
+def grafico(titulo, itens, links=None, ordenar=True):
+    if ordenar:
+        itens = sorted(itens, key=lambda kv: (-kv[1], normalizar(kv[0])))
+    return {"titulo": titulo, "labels": [k for k, _ in itens], "valores": [v for _, v in itens], "links": links}
+
+
+@app.get("/")
+def dashboard():
+    est = api.chamar("GET", "tccs/estatisticas")
+    tipo_cod = {v: k for k, v in TIPOS.items()}
+    por_tipo = est.get("por_tipo", {})
+    semestres = sorted(est.get("por_semestre", {}).items())
+    graficos = [
+        grafico("TCCs por semestre de defesa", semestres, ordenar=False,
+                links=[f"/tccs?{urlencode({'semestre': s})}" for s, _ in semestres]),
+        grafico("TCCs por tipo", por_tipo.items()),
+        grafico("TCCs por curso", est.get("por_curso", {}).items()),
+        grafico("Orientadores com mais TCCs (top 10)", sorted(est.get("por_orientador", {}).items(),
+                                                             key=lambda kv: -kv[1])[:10]),
+        grafico("TCCs por departamento do orientador", est.get("por_departamento", {}).items()),
+        grafico("TCCs por unidade acadêmica", est.get("por_unidade_academica", {}).items()),
+    ]
+    graficos[1]["links"] = [f"/tccs?tipo={tipo_cod.get(t, '')}" for t in graficos[1]["labels"]]
+    return render_template("dashboard.html", est=est, graficos=graficos)
+
+
+@app.get("/status")
+def status():
+    v = api.verificar()
+    contagens = {}
+    if v["online"]:
+        for chave, cfg in ENTIDADES.items():
+            try:
+                contagens[cfg["titulo"]] = len(listar(chave))
+            except ApiError as e:
+                contagens[cfg["titulo"]] = e.mensagem
+    return render_template("status.html", v=v, contagens=contagens)
+
+
+@app.get("/status/indicador")
+def indicador():
+    return render_template("_indicador.html", v=api.verificar())
+
+
 if __name__ == "__main__":
     # debug desativado para não exibir traceback.
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
