@@ -1,0 +1,62 @@
+{# Campos de formulário. Cada campo tem um elemento erro-NOME para a mensagem de validação. #}
+
+{% macro erro(nome) %}<small class="erro" id="erro-{{ nome }}"></small>{% endmacro %}
+
+{% macro erro_geral() %}<div id="erro-geral"></div>{% endmacro %}
+
+{% macro rotulo(nome, texto, obrigatorio) %}
+<label for="f-{{ nome }}">{{ texto }}{% if obrigatorio %} <span class="obrig" title="obrigatório">*</span>{% endif %}</label>
+{% endmacro %}
+
+{% macro texto(nome, texto_, valor='', obrigatorio=true, max=255, ajuda='', placeholder='') %}
+<div class="campo">
+  {{ rotulo(nome, texto_, obrigatorio) }}
+  <input id="f-{{ nome }}" name="{{ nome }}" type="text" value="{{ valor if valor is not none else '' }}"
+         maxlength="{{ max }}" placeholder="{{ placeholder }}" {% if obrigatorio %}required{% endif %}
+         aria-describedby="erro-{{ nome }}">
+  {% if ajuda %}<small class="ajuda">{{ ajuda }}</small>{% endif %}
+  {{ erro(nome) }}
+</div>
+{% endmacro %}
+
+{% macro area(nome, texto_, valor='', obrigatorio=true) %}
+<div class="campo">
+  {{ rotulo(nome, texto_, obrigatorio) }}
+  <textarea id="f-{{ nome }}" name="{{ nome }}" rows="5" {% if obrigatorio %}required{% endif %}
+            aria-describedby="erro-{{ nome }}">{{ valor if valor is not none else '' }}</textarea>
+  {{ erro(nome) }}
+</div>
+{% endmacro %}
+
+{% macro selecao(nome, texto_, opcoes, valor=none, obrigatorio=true, vazio='Selecione…') %}
+<div class="campo">
+  {{ rotulo(nome, texto_, obrigatorio) }}
+  <select id="f-{{ nome }}" name="{{ nome }}" {% if obrigatorio %}required{% endif %} aria-describedby="erro-{{ nome }}">
+    <option value="">{{ vazio }}</option>
+    {% for v, r in opcoes %}<option value="{{ v }}" {% if v|string == valor|string %}selected{% endif %}>{{ r }}</option>{% endfor %}
+  </select>
+  {{ erro(nome) }}
+</div>
+{% endmacro %}
+
+{% macro status_select(id_, status) %}
+<select name="status" class="status s{{ status }}" aria-label="Status do TCC"
+        hx-patch="/tccs/{{ id_ }}/status" hx-trigger="change" hx-target="this" hx-swap="outerHTML"
+        hx-vals='{"anterior": "{{ status }}"}' hx-disabled-elt="this">
+  {% for v, r in STATUS.items() %}<option value="{{ v }}" {% if v == status %}selected{% endif %}>{{ r }}</option>{% endfor %}
+</select>
+{% endmacro %}
+
+{% macro paginacao(pagina, total) %}
+{% if total > 1 %}
+<nav class="paginacao" aria-label="Paginação">
+  {% if pagina > 1 %}<a href="{{ url_pagina(pagina - 1) }}" role="button" class="outline secondary">← Anterior</a>{% endif %}
+  <span>Página {{ pagina }} de {{ total }}</span>
+  {% if pagina < total %}<a href="{{ url_pagina(pagina + 1) }}" role="button" class="outline secondary">Próxima →</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro botao_excluir(chave, id_, texto_='Excluir', classe='link perigo') %}
+<button type="button" class="{{ classe }}" hx-get="/{{ chave }}/{{ id_ }}/excluir" hx-target="#modal">{{ texto_ }}</button>
+{% endmacro %}

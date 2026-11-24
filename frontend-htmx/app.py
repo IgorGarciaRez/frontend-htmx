@@ -1,0 +1,202 @@
+"""Front-end do Sistema de Gestão de TCCs: rotas Flask que consomem a API REST e retornam HTML."""
+import io
+import json
+import math
+import os
+import unicodedata
+from datetime import datetime
+from urllib.parse import unquote, urlencode, urlparse
+
+from flask import Flask, abort, flash, make_response, render_template, request, send_file
+from werkzeug.exceptions import HTTPException
+from werkzeug.utils import secure_filename
+
+import api
+from api import ApiError
+
+app = Flask(__name__)
+app.secret_key = os.urandom(16)
+MAX_PDF_MB = 10
+app.config["MAX_CONTENT_LENGTH"] = (MAX_PDF_MB + 1) * 1024 * 1024
+
+# Valores de core/models.py do backend.
+STATUS = {"0": "Em Elaboração", "1": "Enviado", "2": "Aprovado", "3": "Reprovado"}
+TIPOS = {"MONOGRAFIA": "Monografia", "RELATORIO_ESTAGIO": "Relatório de Estágio",
+         "RELATORIO_TECNICO": "Relatório Técnico", "ARTIGO": "Artigo"}
+IDIOMAS = {"PT": "Português", "EN": "Inglês"}
+SEMESTRES = [f"{ano}/{s}" for ano in range(2020, 2027) for s in (1, 2)][:-1]  # 2020/1 a 2026/1
+
+
+def campo(nome, rotulo, max=255, fk=None):
+    return {"nome": nome, "rotulo": rotulo, "max": max, "fk": fk}
+
+
+def _com_sigla(r):
+    return f"{r['nome']} ({r['sigla']})"
+
+
+ENTIDADES = {
+    "unidades": {"api": "unidades-academicas", "titulo": "Unidades Acadêmicas", "singular": "Unidade acadêmica",
+                 "g": "a", "rotulo": _com_sigla,
+                 "campos": [campo("nome", "Nome"), campo("sigla", "Sigla", 10)]},
+    "departamentos": {"api": "departamentos", "titulo": "Departamentos", "singular": "Departamento",
+                      "g": "o", "rotulo": _com_sigla,
+                      "campos": [campo("nome", "Nome"), campo("sigla", "Sigla", 10),
+                                 campo("unidade_academica", "Unidade acadêmica", fk="unidades")]},
+    "cursos": {"api": "cursos", "titulo": "Cursos", "singular": "Curso", "g": "o", "rotulo": _com_sigla,
+               "campos": [campo("nome", "Nome"), campo("sigla", "Sigla", 10), campo("codigo", "Código", 50)]},
+    "alunos": {"api": "alunos", "titulo": "Alunos", "singular": "Aluno", "g": "o",
+               "rotulo": lambda r: f"{r['nome']} ({r['matricula']})",
+               "campos": [campo("nome", "Nome"), campo("matricula", "Matrícula", 50), campo("curso", "Curso", fk="cursos")]},
+    "professores": {"api": "professores", "titulo": "Professores", "singular": "Professor", "g": "o",
+                    "rotulo": lambda r: r["nome"],
+                    "campos": [campo("nome", "Nome"), campo("departamento", "Departamento", fk="departamentos")]},
+    "tccs": {"api": "tccs", "titulo": "TCCs", "singular": "TCC", "g": "o", "rotulo": lambda r: r["titulo"]},
+}
+
+MENU = [("/", "Dashboard"), ("/tccs", "TCCs"), ("/alunos", "Alunos"), ("/professores", "Professores"),
+        ("/cursos", "Cursos"), ("/departamentos", "Departamentos"), ("/unidades", "Unidades")]
+
+app.jinja_env.globals.update(STATUS=STATUS, TIPOS=TIPOS, IDIOMAS=IDIOMAS, MENU=MENU, MAX_PDF_MB=MAX_PDF_MB,
+                             SEMESTRES=[(s, s) for s in SEMESTRES])
+
+
+@app.template_global()
+def ativo(href):
+    return request.path == "/" if href == "/" else request.path.startswith(href)
+
+
+@app.template_global()
+def url_pagina(p):
+    args = {k: v for k, v in request.args.items() if v and k != "pagina"}
+    return f"{request.path}?{urlencode({**args, 'pagina': p})}"
+
+
+# Utilidades
+
+def normalizar(texto):
+    """Remove acentos e converte para minúsculas."""
+    return unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode().casefold()
+
+
+def casa(busca, *textos):
+    alvo = normalizar(" ".join(str(t) for t in textos if t))
+    return all(termo in alvo for termo in normalizar(busca).split())
+
+
+def paginar(itens, pagina, por_pagina=10):
+    total = max(1, math.ceil(len(itens) / por_pagina))
+    pagina = min(max(1, pagina), total)
+    return itens[(pagina - 1) * por_pagina: pagina * por_pagina], pagina, total
+
+
+def plural(n, singular, plural_=None):
+    return f"{n} {singular if n == 1 else (plural_ or singular + 's')}"
+
+
+def listar(chave):
+    return api.chamar("GET", ENTIDADES[chave]["api"])
+
+
+def mapa(chave):
+    return {r["id"]: r for r in listar(chave)}
+
+
+def opcoes(chave):
+    rotulo = ENTIDADES[chave]["rotulo"]
+    return sorted(((r["id"], rotulo(r)) for r in listar(chave)), key=lambda o: normalizar(o[1]))
+
+
+def cfg_ou_404(chave):
+    if chave not in ENTIDADES or chave == "tccs":  # TCCs têm rotas próprias
+        abort(404)
+    return ENTIDADES[chave]
+
+
+def codigo_http(e):
+    return {None: 503, 400: 422, 404: 404}.get(e.status, 502)
+
+
+# Respostas HTMX
+
+def eh_fragmento():
+    """Indica se a requisição HTMX espera apenas um fragmento de página."""
+    h = request.headers
+    return h.get("HX-Request") == "true" and h.get("HX-Boosted") != "true" and not h.get("HX-History-Restore-Request")
+
+
+def amigavel(resp):
+    """Marca a resposta de erro para que o HTMX exiba o conteúdo (ver app.js)."""
+    resp.headers["X-Amigavel"] = "1"
+    return resp
+
+
+def gatilho_toast(resp, msg, tipo):
+    resp.headers["HX-Trigger"] = json.dumps({"toast": {"tipo": tipo, "msg": msg}})
+    return amigavel(resp)
+
+
+def toast(msg, tipo="erro", status=200):
+    """Resposta vazia com aviso. A tela não é alterada."""
+    resp = make_response("", status)
+    resp.headers["HX-Reswap"] = "none"
+    return gatilho_toast(resp, msg, tipo)
+
+
+def ir_para(url, msg):
+    flash(msg, "sucesso")
+    resp = make_response("", 200)
+    resp.headers["HX-Location"] = json.dumps({"path": url, "target": "body", "swap": "innerHTML show:window:top"})
+    return resp
+
+
+def erros_form(campos, erros):
+    """Retorna os erros de validação de cada campo (out-of-band swap)."""
+    geral = " ".join(v for k, v in erros.items() if k not in campos) or "Corrija os campos destacados."
+    html = render_template("_erros.html", campos=campos, erros=erros, geral=geral)
+    return amigavel(make_response(html, 422))
+
+
+def pagina_erro(titulo, mensagem, status, tentar=False):
+    html = render_template("erro.html", titulo=titulo, mensagem=mensagem, tentar=tentar,
+                           agora=datetime.now().strftime("%H:%M:%S"))
+    return amigavel(make_response(html, status))
+
+
+# Tratadores de erro
+
+@app.errorhandler(ApiError)
+def erro_api(e):
+    if eh_fragmento():
+        return toast(e.mensagem, status=codigo_http(e))
+    titulo = "Registro não encontrado" if e.status == 404 else "Não foi possível carregar esta página"
+    return pagina_erro(titulo, e.mensagem, codigo_http(e), tentar=e.status != 404)
+
+
+MENSAGENS_HTTP = {
+    404: ("Página não encontrada", "O endereço acessado não existe."),
+    405: ("Operação não permitida", "Esta ação não está disponível neste endereço."),
+    413: ("Arquivo grande demais", f"O limite de envio é {MAX_PDF_MB} MB."),
+}
+
+
+@app.errorhandler(HTTPException)
+def erro_http(e):
+    titulo, msg = MENSAGENS_HTTP.get(e.code, ("Algo deu errado", "A requisição não pôde ser concluída."))
+    if eh_fragmento():
+        return toast(msg, status=e.code)
+    return pagina_erro(titulo, msg, e.code)
+
+
+@app.errorhandler(Exception)
+def erro_inesperado(e):
+    app.logger.exception("Erro inesperado em %s %s", request.method, request.path)
+    msg = "Ocorreu um erro inesperado. Tente novamente."
+    if eh_fragmento():
+        return toast(msg, status=500)
+    return pagina_erro("Algo deu errado", msg, 500, tentar=True)
+
+
+if __name__ == "__main__":
+    # debug desativado para não exibir traceback.
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)

@@ -1,0 +1,4 @@
+{# Erros de validação (out-of-band swap). #}
+{% for c in campos %}<small class="erro" id="erro-{{ c }}" hx-swap-oob="true">{{ erros.get(c, '') }}</small>
+{% endfor %}
+<div id="erro-geral" hx-swap-oob="true"><p class="alerta" role="alert">{{ geral }}</p></div>
