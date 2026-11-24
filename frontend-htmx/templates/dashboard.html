@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block titulo %}Dashboard{% endblock %}
+{% block conteudo %}
+<div class="cabecalho">
+  <h1>Dashboard</h1>
+  <a href="/tccs/novo" role="button">+ Cadastrar TCC</a>
+</div>
+
+<div class="cards">
+  <a class="card" href="/tccs"><span class="num">{{ est.total_geral }}</span><span>TCCs cadastrados</span></a>
+  {% for cod, nome in STATUS.items() %}
+  <a class="card s{{ cod }}" href="/tccs?status={{ cod }}"><span class="num">{{ est.get('por_status', {}).get(nome, 0) }}</span><span><i class="ponto" aria-hidden="true"></i>{{ nome }}</span></a>
+  {% endfor %}
+  <div class="card">
+    <span class="num pequeno">{% for nome, n in est.get('por_idioma', {}).items() %}{{ n }} {{ nome }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    <span>Por idioma</span>
+  </div>
+</div>
+
+<div class="graficos">
+  {% for g in graficos %}
+  <article class="grafico">
+    <h2 class="h5">{{ g.titulo }}</h2>
+    {% if g.valores %}
+    <div class="caixa-canvas" style="height: {{ [g.valores|length * 30 + 50, 220]|max if loop.index > 1 else 260 }}px">
+      <canvas data-grafico='{{ g|tojson }}' data-orientacao="{{ 'v' if loop.first else 'h' }}" role="img" aria-label="{{ g.titulo }}"></canvas>
+    </div>
+    {% if g.links %}<p class="ajuda">Clique em uma barra para ver os TCCs correspondentes.</p>{% endif %}
+    <details>
+      <summary>Ver como tabela</summary>
+      <table>
+        <tbody>{% for l in g.labels %}<tr><td>{{ l }}</td><td class="num-tab">{{ g.valores[loop.index0] }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </details>
+    {% else %}
+    <p class="vazio">Ainda não há dados.</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

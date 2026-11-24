@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titulo %}Status do sistema{% endblock %}
+{% block conteudo %}
+<h1>Status do sistema</h1>
+<p class="ajuda">Conexão com a API e quantidade de registros.</p>
+
+<article>
+  <h2 class="h5">API (backend Django REST)</h2>
+  {% if v.online %}
+  <p class="api ok">● Online, respondeu em {{ v.ms }} ms</p>
+  {% else %}
+  <p class="api off">● Offline: {{ v.erro }}</p>
+  <p>Para iniciar o backend, execute <code>python iniciar.py</code> na pasta do front-end.</p>
+  {% endif %}
+  <p class="sub">Endereço: <code>{{ v.url }}</code></p>
+  <a role="button" class="outline" href="/status">Verificar de novo</a>
+</article>
+
+{% if contagens %}
+<article>
+  <h2 class="h5">Registros na API</h2>
+  <table>
+    <tbody>{% for nome, n in contagens.items() %}<tr><td>{{ nome }}</td><td class="num-tab">{{ n }}</td></tr>{% endfor %}</tbody>
+  </table>
+</article>
+{% endif %}
+{% endblock %}
