@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# O botão Voltar recarrega a página do servidor. #}
+  <meta name="htmx-config" content='{"timeout": 15000, "historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
+  <title>{% block titulo %}{% endblock %} · Gestão de TCCs</title>
+  <link rel="icon" href="data:,">
+  {# Arquivos servidos localmente, sem CDN. #}
+  <link rel="stylesheet" href="{{ url_for('static', filename='pico.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='htmx.min.js') }}"></script>
+  <script src="{{ url_for('static', filename='chart.umd.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body hx-boost="true" hx-indicator="#barra">
+  <div id="barra" class="htmx-indicator" aria-hidden="true"></div>
+  <header class="topo">
+    <nav class="container">
+      <ul><li><a href="/" class="marca">Gestão de TCCs</a></li></ul>
+      <ul class="menu">
+        {% for href, nome in MENU %}
+        <li><a href="{{ href }}" {% if ativo(href) %}aria-current="page"{% endif %}>{{ nome }}</a></li>
+        {% endfor %}
+        <li><span id="indicador-api" hx-get="/status/indicador" hx-trigger="load, every 10s" hx-indicator="this"><a href="/status" class="api">● API…</a></span></li>
+      </ul>
+    </nav>
+  </header>
+  <div id="banner-api"></div>
+  <main class="container">
+    {% block conteudo %}{% endblock %}
+  </main>
+  <div id="modal"></div>
+  <div id="toasts" role="status" aria-live="polite">
+    {% for tipo, msg in get_flashed_messages(with_categories=true) %}<div class="toast {{ tipo }}">{{ msg }}</div>{% endfor %}
+  </div>
+</body>
+</html>

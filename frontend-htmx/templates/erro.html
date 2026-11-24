@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block conteudo %}
+<article class="erro-pagina">
+  <h1>{{ titulo }}</h1>
+  <p>{{ mensagem }}</p>
+  {% if tentar %}<p class="sub">Última tentativa às {{ agora }}.</p>{% endif %}
+  <div class="botoes">
+    {% if tentar %}<a role="button" href="{{ request.full_path.rstrip('?') }}">Tentar novamente</a>{% endif %}
+    <a role="button" class="secondary outline" href="/tccs">Ir para os TCCs</a>
+    <a href="/status">Ver status da API</a>
+  </div>
+</article>
+{% endblock %}
