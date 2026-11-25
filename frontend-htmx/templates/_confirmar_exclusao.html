@@ -1,0 +1,16 @@
+<dialog class="modal" aria-labelledby="titulo-excluir">
+  <article>
+    <h3 id="titulo-excluir">Excluir {{ cfg.singular|lower if chave != 'tccs' else 'TCC' }}?</h3>
+    <p>Você vai excluir <strong>{{ nome }}</strong>. Esta ação não pode ser desfeita.</p>
+    {% if impacto %}
+    <div class="alerta">
+      <p><strong>Atenção:</strong> a exclusão é feita em cascata. Também serão excluídos:</p>
+      <ul>{% for i in impacto %}<li>{{ i }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <footer class="botoes">
+      <button type="button" class="secondary outline" onclick="this.closest('dialog').close()" autofocus>Cancelar</button>
+      <button type="button" class="perigo" hx-delete="/{{ chave }}/{{ id_ }}" hx-disabled-elt="this">Excluir definitivamente</button>
+    </footer>
+  </article>
+</dialog>

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import paginacao, botao_excluir %}
+{% block titulo %}{{ cfg.titulo }}{% endblock %}
+{% block conteudo %}
+<div class="cabecalho">
+  <h1>{{ cfg.titulo }}</h1>
+  <a href="/{{ chave }}/novo" role="button">+ Cadastrar {{ cfg.singular|lower }}</a>
+</div>
+
+<form class="filtros" role="search" action="/{{ chave }}" hx-get="/{{ chave }}" hx-trigger="input delay:300ms, submit"
+      hx-target="#resultados" hx-select="#resultados" hx-swap="outerHTML" hx-replace-url="true">
+  <input type="search" name="q" value="{{ q }}" placeholder="Buscar em {{ cfg.titulo|lower }}…" aria-label="Buscar {{ cfg.titulo|lower }}">
+</form>
+
+<div id="resultados">
+  <p class="contagem">
+    {{ total_itens }} resultado{{ 's' if total_itens != 1 }}{% if q %} para “{{ q }}” · <a href="/{{ chave }}">limpar busca</a>{% endif %}
+  </p>
+  {% if linhas %}
+  <div class="overflow-auto">
+    <table class="striped">
+      <thead>
+        <tr>{% for c in cfg.campos %}<th>{{ c.rotulo }}</th>{% endfor %}<th class="acoes">Ações</th></tr>
+      </thead>
+      <tbody>
+        {% for l in linhas %}
+        <tr>
+          {% for v in l.valores %}<td>{{ v }}</td>{% endfor %}
+          <td class="acoes"><a href="/{{ chave }}/{{ l.id }}/editar">Editar</a> {{ botao_excluir(chave, l.id) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ paginacao(pagina, total_paginas) }}
+  {% else %}
+  <p class="vazio">Nenhum registro encontrado{% if q %} para “{{ q }}”{% endif %}.</p>
+  {% endif %}
+</div>
+{% endblock %}

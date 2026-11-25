@@ -243,6 +243,108 @@ def indicador():
     return render_template("_indicador.html", v=api.verificar())
 
 
+# Exclusão
+
+PAPEIS_CASCATA = ("orientador", "presidente", "primeiro_membro", "segundo_membro")  # on_delete=CASCADE no backend
+
+
+def impacto_exclusao(chave, id_):
+    """Lista os registros que serão excluídos em cascata."""
+    if chave == "tccs":
+        return []
+    deps = ({d["id"] for d in listar("departamentos") if d["unidade_academica"] == id_} if chave == "unidades"
+            else {id_} if chave == "departamentos" else set())
+    profs = ({p["id"] for p in listar("professores") if p["departamento"] in deps} if deps
+             else {id_} if chave == "professores" else set())
+    alunos = ({a["id"] for a in listar("alunos") if a["curso"] == id_} if chave == "cursos"
+              else {id_} if chave == "alunos" else set())
+    tccs_ = [t for t in api.chamar("GET", "tccs")
+             if t["aluno"] in alunos or any(t[p] in profs for p in PAPEIS_CASCATA)]
+    itens = []
+    if chave == "unidades":
+        itens.append(plural(len(deps), "departamento"))
+    if chave in ("unidades", "departamentos"):
+        itens.append(plural(len(profs), "professor", "professores"))
+    if chave == "cursos":
+        itens.append(plural(len(alunos), "aluno"))
+    itens.append(plural(len(tccs_), "TCC"))
+    return [i for i in itens if not i.startswith("0 ")]
+
+
+@app.get("/<chave>/<int:id_>/excluir")
+def confirmar_exclusao(chave, id_):
+    cfg = ENTIDADES.get(chave) or abort(404)
+    registro = api.chamar("GET", f"{cfg['api']}/{id_}")
+    return render_template("_confirmar_exclusao.html", cfg=cfg, chave=chave, id_=id_,
+                           nome=cfg["rotulo"](registro), impacto=impacto_exclusao(chave, id_))
+
+
+@app.delete("/<chave>/<int:id_>")
+def excluir(chave, id_):
+    cfg = ENTIDADES.get(chave) or abort(404)
+    api.chamar("DELETE", f"{cfg['api']}/{id_}")
+    atual = urlparse(request.headers.get("HX-Current-URL", ""))
+    if atual.path and not atual.path.startswith(f"/{chave}/{id_}"):
+        destino = atual.path + (f"?{atual.query}" if atual.query else "")  # Mantém a lista e os filtros atuais.
+    else:
+        destino = f"/{chave}"
+    return ir_para(destino, f"{cfg['singular']} excluíd{cfg['g']} com sucesso.")
+
+
+# Cadastros: unidades, departamentos, cursos, alunos e professores
+
+def valor_exibido(c, r, fks):
+    v = r.get(c["nome"])
+    if c["fk"]:
+        alvo = fks[c["fk"]].get(v)
+        return ENTIDADES[c["fk"]]["rotulo"](alvo) if alvo else "—"
+    return v if v not in (None, "") else "—"
+
+
+@app.get("/<chave>")
+def lista(chave):
+    cfg = cfg_ou_404(chave)
+    q = request.args.get("q", "").strip()
+    fks = {c["fk"]: mapa(c["fk"]) for c in cfg["campos"] if c["fk"]}
+    linhas = []
+    for r in listar(chave):
+        valores = [valor_exibido(c, r, fks) for c in cfg["campos"]]
+        if not q or casa(q, *valores):
+            linhas.append({"id": r["id"], "valores": valores})
+    linhas.sort(key=lambda l: normalizar(l["valores"][0]))
+    total_itens = len(linhas)
+    linhas, pagina, total_paginas = paginar(linhas, request.args.get("pagina", 1, type=int))
+    return render_template("lista.html", cfg=cfg, chave=chave, linhas=linhas, q=q, pagina=pagina,
+                           total_paginas=total_paginas, total_itens=total_itens)
+
+
+@app.route("/<chave>/novo", methods=["GET", "POST"])
+@app.route("/<chave>/<int:id_>/editar", methods=["GET", "POST"])
+def form_entidade(chave, id_=None):
+    cfg = cfg_ou_404(chave)
+    nomes = [c["nome"] for c in cfg["campos"]]
+    if request.method == "GET":
+        registro = api.chamar("GET", f"{cfg['api']}/{id_}") if id_ else {}
+        fks = {c["fk"]: opcoes(c["fk"]) for c in cfg["campos"] if c["fk"]}
+        return render_template("form.html", cfg=cfg, chave=chave, registro=registro, opcoes=fks, id_=id_)
+
+    dados = {n: request.form.get(n, "").strip() for n in nomes}
+    erros = {n: "Campo obrigatório." for n, v in dados.items() if not v}
+    if erros:
+        return erros_form(nomes, erros)
+    try:
+        if id_:
+            api.chamar("PATCH", f"{cfg['api']}/{id_}", data=dados)
+        else:
+            api.chamar("POST", cfg["api"], data=dados)
+    except ApiError as e:
+        if not e.campos:
+            raise
+        return erros_form(nomes, e.campos)
+    acao = "atualizad" if id_ else "cadastrad"
+    return ir_para(f"/{chave}", f"{cfg['singular']} {acao}{cfg['g']} com sucesso.")
+
+
 if __name__ == "__main__":
     # debug desativado para não exibir traceback.
     app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False)
