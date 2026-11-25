@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import texto, selecao, erro_geral %}
+{% block titulo %}{{ 'Editar' if id_ else 'Cadastrar' }} {{ cfg.singular|lower }}{% endblock %}
+{% block conteudo %}
+{% set acao = 'Editar' if id_ else 'Cadastrar' %}
+<nav aria-label="breadcrumb"><ul><li><a href="/{{ chave }}">{{ cfg.titulo }}</a></li><li>{{ acao }}</li></ul></nav>
+<h1>{{ acao }} {{ cfg.singular|lower }}</h1>
+
+{# hx-swap="none": a resposta contém apenas erros (out-of-band) ou redirecionamento. #}
+<form class="cartao" hx-post="{{ request.path }}" hx-swap="none" hx-disabled-elt="find button[type=submit]">
+  {{ erro_geral() }}
+  {% for c in cfg.campos %}
+    {% if c.fk %}{{ selecao(c.nome, c.rotulo, opcoes[c.fk], registro.get(c.nome)) }}
+    {% else %}{{ texto(c.nome, c.rotulo, registro.get(c.nome, ''), max=c.max) }}{% endif %}
+  {% endfor %}
+  <div class="botoes">
+    <button type="submit">Salvar</button>
+    <a href="/{{ chave }}" role="button" class="secondary outline">Cancelar</a>
+  </div>
+</form>
+{% endblock %}
