@@ -243,6 +243,54 @@ def indicador():
     return render_template("_indicador.html", v=api.verificar())
 
 
+# Exclusão
+
+PAPEIS_CASCATA = ("orientador", "presidente", "primeiro_membro", "segundo_membro")  # on_delete=CASCADE no backend
+
+
+def impacto_exclusao(chave, id_):
+    """Lista os registros que serão excluídos em cascata."""
+    if chave == "tccs":
+        return []
+    deps = ({d["id"] for d in listar("departamentos") if d["unidade_academica"] == id_} if chave == "unidades"
+            else {id_} if chave == "departamentos" else set())
+    profs = ({p["id"] for p in listar("professores") if p["departamento"] in deps} if deps
+             else {id_} if chave == "professores" else set())
+    alunos = ({a["id"] for a in listar("alunos") if a["curso"] == id_} if chave == "cursos"
+              else {id_} if chave == "alunos" else set())
+    tccs_ = [t for t in api.chamar("GET", "tccs")
+             if t["aluno"] in alunos or any(t[p] in profs for p in PAPEIS_CASCATA)]
+    itens = []
+    if chave == "unidades":
+        itens.append(plural(len(deps), "departamento"))
+    if chave in ("unidades", "departamentos"):
+        itens.append(plural(len(profs), "professor", "professores"))
+    if chave == "cursos":
+        itens.append(plural(len(alunos), "aluno"))
+    itens.append(plural(len(tccs_), "TCC"))
+    return [i for i in itens if not i.startswith("0 ")]
+
+
+@app.get("/<chave>/<int:id_>/excluir")
+def confirmar_exclusao(chave, id_):
+    cfg = ENTIDADES.get(chave) or abort(404)
+    registro = api.chamar("GET", f"{cfg['api']}/{id_}")
+    return render_template("_confirmar_exclusao.html", cfg=cfg, chave=chave, id_=id_,
+                           nome=cfg["rotulo"](registro), impacto=impacto_exclusao(chave, id_))
+
+
+@app.delete("/<chave>/<int:id_>")
+def excluir(chave, id_):
+    cfg = ENTIDADES.get(chave) or abort(404)
+    api.chamar("DELETE", f"{cfg['api']}/{id_}")
+    atual = urlparse(request.headers.get("HX-Current-URL", ""))
+    if atual.path and not atual.path.startswith(f"/{chave}/{id_}"):
+        destino = atual.path + (f"?{atual.query}" if atual.query else "")  # Mantém a lista e os filtros atuais.
+    else:
+        destino = f"/{chave}"
+    return ir_para(destino, f"{cfg['singular']} excluíd{cfg['g']} com sucesso.")
+
+
 # Cadastros: unidades, departamentos, cursos, alunos e professores
 
 def valor_exibido(c, r, fks):
