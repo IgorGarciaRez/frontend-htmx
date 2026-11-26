@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import texto, area, selecao, erro, erro_geral %}
+{% block titulo %}{{ 'Editar TCC' if id_ else 'Cadastrar TCC' }}{% endblock %}
+{% block conteudo %}
+<nav aria-label="breadcrumb"><ul>
+  <li><a href="/tccs">TCCs</a></li>
+  {% if id_ %}<li><a href="/tccs/{{ id_ }}">{{ tcc.titulo }}</a></li><li>Editar</li>{% else %}<li>Cadastrar</li>{% endif %}
+</ul></nav>
+<h1>{{ 'Editar TCC' if id_ else 'Cadastrar TCC' }}</h1>
+
+{# hx-swap="none": a resposta contém apenas erros (out-of-band) ou redirecionamento. #}
+<form class="cartao" hx-post="{{ request.path }}" hx-encoding="multipart/form-data" hx-swap="none"
+      hx-disabled-elt="find button[type=submit]">
+  {{ erro_geral() }}
+
+  <fieldset>
+    <legend>Dados do trabalho</legend>
+    {{ texto('titulo', 'Título', tcc.titulo) }}
+    {{ area('resumo', 'Resumo', tcc.resumo) }}
+    {{ texto('palavras_chave', 'Palavras-chave', tcc.palavras_chave, ajuda='Separe por vírgulas.', placeholder='ex.: web, htmx, acessibilidade') }}
+    <div class="grid">
+      {{ selecao('tipo', 'Tipo', TIPOS.items(), tcc.tipo) }}
+      {{ selecao('idioma', 'Idioma', IDIOMAS.items(), tcc.idioma or 'PT') }}
+      {{ selecao('semestre_letivo_defesa', 'Semestre de defesa', SEMESTRES, tcc.semestre_letivo_defesa, obrigatorio=false, vazio='Não definido') }}
+      {% if not id_ %}{{ selecao('status', 'Status inicial', STATUS.items(), tcc.status) }}{% endif %}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Aluno e orientação</legend>
+    {{ selecao('aluno', 'Aluno', alunos, tcc.aluno) }}
+    <div class="grid">
+      {{ selecao('orientador', 'Orientador', professores, tcc.orientador) }}
+      {{ selecao('coorientador', 'Coorientador', professores, tcc.coorientador, obrigatorio=false, vazio='Sem coorientador') }}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Banca</legend>
+    <p class="ajuda">Os três integrantes da banca precisam ser professores diferentes.</p>
+    <div class="grid">
+      {{ selecao('presidente', 'Presidente', professores, tcc.presidente) }}
+      {{ selecao('primeiro_membro', '1º membro', professores, tcc.primeiro_membro) }}
+      {{ selecao('segundo_membro', '2º membro', professores, tcc.segundo_membro) }}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Arquivo PDF</legend>
+    <div class="campo">
+      <label for="f-arquivo">PDF do trabalho (opcional, até {{ MAX_PDF_MB }} MB)</label>
+      {% if tcc.arquivo %}<p class="ajuda">Já existe um PDF (<a href="/tccs/{{ id_ }}/pdf" target="_blank" rel="noopener" hx-boost="false">abrir</a>). Escolha outro só se quiser substituir.</p>{% endif %}
+      <input type="file" id="f-arquivo" name="arquivo" accept="application/pdf,.pdf" data-max-mb="{{ MAX_PDF_MB }}" aria-describedby="erro-arquivo">
+      {{ erro('arquivo') }}
+    </div>
+  </fieldset>
+
+  <div class="botoes">
+    <button type="submit">{{ 'Salvar alterações' if id_ else 'Cadastrar TCC' }}</button>
+    <a href="{{ '/tccs/' ~ id_ if id_ else '/tccs' }}" role="button" class="secondary outline">Cancelar</a>
+  </div>
+</form>
+{% endblock %}

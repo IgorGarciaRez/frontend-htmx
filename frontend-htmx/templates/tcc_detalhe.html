@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_select, botao_excluir, erro, erro_geral %}
+{% block titulo %}{{ t.titulo }}{% endblock %}
+{% block conteudo %}
+<nav aria-label="breadcrumb"><ul><li><a href="/tccs">TCCs</a></li><li>Detalhes</li></ul></nav>
+
+<article>
+  <div class="cabecalho">
+    <div>
+      <h1>{{ t.titulo }}</h1>
+      <p class="sub">{{ t.tipo_display }} · {{ t.idioma_display }} · {{ t.semestre_letivo_defesa or 'Semestre de defesa não definido' }}</p>
+    </div>
+    <div class="status-box">
+      <label>Status <small class="sub">(salvo ao alterar)</small></label>
+      {{ status_select(t.id, t.status) }}
+    </div>
+  </div>
+
+  <h2 class="h4">Resumo</h2>
+  <p>{{ t.resumo }}</p>
+  {% if t.palavras %}<p>{% for p in t.palavras %}<span class="tag">{{ p }}</span> {% endfor %}</p>{% endif %}
+
+  <div class="grid">
+    <section>
+      <h3 class="h5">Aluno</h3>
+      <p>{{ t.aluno_nome }}<br><small class="sub">{{ t.matricula }} · {{ t.curso_nome }}</small></p>
+    </section>
+    <section>
+      <h3 class="h5">Orientação</h3>
+      <p>{{ t.orientador_nome }}<br><small class="sub">Coorientador: {{ t.coorientador_nome if t.coorientador else 'nenhum' }}</small></p>
+    </section>
+    <section>
+      <h3 class="h5">Banca</h3>
+      <ul class="sem-marcador">
+        <li>{{ t.presidente_nome }} <small class="sub">(presidente)</small></li>
+        <li>{{ t.primeiro_membro_nome }} <small class="sub">(1º membro)</small></li>
+        <li>{{ t.segundo_membro_nome }} <small class="sub">(2º membro)</small></li>
+      </ul>
+    </section>
+  </div>
+</article>
+
+<article id="pdf">
+  <h2 class="h4">Arquivo PDF</h2>
+  {% if t.arquivo %}
+  <div class="botoes">
+    <a role="button" href="/tccs/{{ t.id }}/pdf" target="_blank" rel="noopener" hx-boost="false">Abrir PDF</a>
+    <a role="button" class="secondary outline" href="/tccs/{{ t.id }}/pdf?baixar=1" hx-boost="false">Baixar</a>
+    <button type="button" class="outline perigo" hx-delete="/tccs/{{ t.id }}/pdf"
+            hx-confirm="Remover o PDF deste TCC? O cadastro do TCC continua." hx-disabled-elt="this">Remover PDF</button>
+  </div>
+  <details>
+    <summary>Pré-visualizar</summary>
+    <iframe class="previa" src="/tccs/{{ t.id }}/pdf" title="Pré-visualização do PDF" loading="lazy"></iframe>
+  </details>
+  {% else %}
+  <p class="sub">Nenhum PDF enviado.</p>
+  {% endif %}
+
+  <form hx-post="/tccs/{{ t.id }}/pdf" hx-encoding="multipart/form-data" hx-swap="none"
+        hx-disabled-elt="find button[type=submit]" class="envio-pdf">
+    {{ erro_geral() }}
+    <div class="campo">
+      <label for="f-arquivo">{{ 'Substituir por outro PDF' if t.arquivo else 'Enviar PDF' }} (até {{ MAX_PDF_MB }} MB)</label>
+      <div class="linha">
+        <input type="file" id="f-arquivo" name="arquivo" accept="application/pdf,.pdf" data-max-mb="{{ MAX_PDF_MB }}" required aria-describedby="erro-arquivo">
+        <button type="submit">Enviar</button>
+      </div>
+      {{ erro('arquivo') }}
+    </div>
+  </form>
+</article>
+
+<div class="botoes">
+  <a role="button" href="/tccs/{{ t.id }}/editar">Editar TCC</a>
+  {{ botao_excluir('tccs', t.id, 'Excluir TCC', 'outline perigo') }}
+</div>
+{% endblock %}
