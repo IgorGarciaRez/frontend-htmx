@@ -359,6 +359,56 @@ def form_tcc(id_=None):
     return ir_para(f"/tccs/{tcc['id']}", "TCC atualizado com sucesso." if id_ else "TCC cadastrado com sucesso.")
 
 
+def resposta_status(id_, status_, msg, codigo, tipo):
+    resp = make_response(render_template("_status.html", id_=id_, status=status_), codigo)
+    return gatilho_toast(resp, msg, tipo)
+
+
+@app.patch("/tccs/<int:id_>/status")
+def mudar_status(id_):
+    novo, anterior = request.form.get("status", ""), request.form.get("anterior", "")
+    if novo not in STATUS:
+        return resposta_status(id_, anterior, "Status inválido.", 422, "erro")
+    try:
+        api.chamar("PATCH", f"tccs/{id_}", data={"status": novo})
+    except ApiError as e:
+        # Retorna o select com o valor anterior.
+        return resposta_status(id_, anterior, f"Status não alterado. {e.mensagem}", codigo_http(e), "erro")
+    return resposta_status(id_, novo, f"Status alterado para “{STATUS[novo]}”.", 200, "sucesso")
+
+
+@app.get("/tccs/<int:id_>/pdf")
+def ver_pdf(id_):
+    tcc = api.chamar("GET", f"tccs/{id_}")
+    if not tcc.get("arquivo"):
+        raise ApiError("Este TCC ainda não tem PDF enviado.", 404)
+    conteudo = api.baixar(tcc["arquivo"])
+    nome = unquote(urlparse(tcc["arquivo"]).path.rsplit("/", 1)[-1]) or f"tcc-{id_}.pdf"
+    return send_file(io.BytesIO(conteudo), mimetype="application/pdf",
+                     as_attachment=bool(request.args.get("baixar")), download_name=nome)
+
+
+@app.post("/tccs/<int:id_>/pdf")
+def enviar_pdf(id_):
+    arq = request.files.get("arquivo")
+    erro = validar_pdf(arq) if arq and arq.filename else "Selecione um arquivo PDF."
+    if erro:
+        return erros_form(["arquivo"], {"arquivo": erro})
+    try:
+        api.chamar("PATCH", f"tccs/{id_}", files=arquivo_para_api(arq))
+    except ApiError as e:
+        if not e.campos:
+            raise
+        return erros_form(["arquivo"], e.campos)
+    return ir_para(f"/tccs/{id_}", "PDF enviado com sucesso.")
+
+
+@app.delete("/tccs/<int:id_>/pdf")
+def remover_pdf(id_):
+    api.chamar("PATCH", f"tccs/{id_}", data={"arquivo": ""})
+    return ir_para(f"/tccs/{id_}", "PDF removido.")
+
+
 # Exclusão
 
 PAPEIS_CASCATA = ("orientador", "presidente", "primeiro_membro", "segundo_membro")  # on_delete=CASCADE no backend
