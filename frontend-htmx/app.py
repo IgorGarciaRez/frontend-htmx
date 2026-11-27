@@ -243,6 +243,172 @@ def indicador():
     return render_template("_indicador.html", v=api.verificar())
 
 
+# TCCs
+
+PAPEIS = {"orientador": "Orientador", "coorientador": "Coorientador", "presidente": "Presidente da banca",
+          "primeiro_membro": "1º membro", "segundo_membro": "2º membro"}
+OBRIGATORIOS_TCC = ["titulo", "resumo", "palavras_chave", "tipo", "idioma", "aluno",
+                    "orientador", "presidente", "primeiro_membro", "segundo_membro"]
+CAMPOS_TCC = OBRIGATORIOS_TCC + ["coorientador", "semestre_letivo_defesa", "status", "arquivo"]
+
+
+def enriquecer(t, alunos, profs, cursos):
+    """Substitui os IDs retornados pela API pelos nomes."""
+    aluno = alunos.get(t["aluno"], {})
+    extra = {f"{p}_nome": profs.get(t.get(p), {}).get("nome", "—") for p in PAPEIS}
+    return {**t, **extra, "aluno_nome": aluno.get("nome", "—"), "matricula": aluno.get("matricula", ""),
+            "curso_nome": cursos.get(aluno.get("curso"), {}).get("nome", "—"),
+            "palavras": [p.strip() for p in (t.get("palavras_chave") or "").split(",") if p.strip()]}
+
+
+@app.get("/tccs")
+def tccs():
+    f = {k: request.args.get(k, "").strip() for k in ("q", "status", "tipo", "semestre")}
+    alunos, profs, cursos = mapa("alunos"), mapa("professores"), mapa("cursos")
+    linhas = []
+    for t in api.chamar("GET", "tccs"):
+        t = enriquecer(t, alunos, profs, cursos)
+        if f["status"] and t["status"] != f["status"]:
+            continue
+        if f["tipo"] and t["tipo"] != f["tipo"]:
+            continue
+        if f["semestre"] and t["semestre_letivo_defesa"] != f["semestre"]:
+            continue
+        if f["q"] and not casa(f["q"], t["titulo"], t["resumo"], t["palavras_chave"], t["aluno_nome"],
+                               t["matricula"], t["orientador_nome"], t["curso_nome"]):
+            continue
+        linhas.append(t)
+    linhas.sort(key=lambda t: normalizar(t["titulo"]))
+    total_itens = len(linhas)
+    linhas, pagina, total_paginas = paginar(linhas, request.args.get("pagina", 1, type=int))
+    return render_template("tccs_lista.html", linhas=linhas, f=f, pagina=pagina, total_paginas=total_paginas,
+                           total_itens=total_itens, filtrando=any(f.values()))
+
+
+@app.get("/tccs/<int:id_>")
+def detalhe_tcc(id_):
+    t = api.chamar("GET", f"tccs/{id_}")
+    return render_template("tcc_detalhe.html", t=enriquecer(t, mapa("alunos"), mapa("professores"), mapa("cursos")))
+
+
+def validar_tcc(d):
+    erros = {c: "Campo obrigatório." for c in OBRIGATORIOS_TCC if not d.get(c)}
+    vistos = {}
+    for c in ("presidente", "primeiro_membro", "segundo_membro"):
+        prof = d.get(c)
+        if prof and prof in vistos:
+            erros.setdefault(c, f"Este professor já está na banca como {PAPEIS[vistos[prof]].lower()}.")
+        vistos.setdefault(prof, c)
+    if d.get("coorientador") and d["coorientador"] == d.get("orientador"):
+        erros["coorientador"] = "O coorientador precisa ser diferente do orientador."
+    return erros
+
+
+def validar_pdf(arq):
+    """Retorna a mensagem de erro ou None. O PDF é opcional."""
+    if not arq or not arq.filename:
+        return None
+    if not arq.filename.lower().endswith(".pdf"):
+        return "O arquivo precisa ser um .pdf."
+    arq.stream.seek(0, os.SEEK_END)
+    tamanho = arq.stream.tell()
+    arq.stream.seek(0)
+    if tamanho > MAX_PDF_MB * 1024 * 1024:
+        return f"O PDF tem {tamanho / 1048576:.1f} MB; o limite é {MAX_PDF_MB} MB."
+    assinatura = arq.stream.read(5)
+    arq.stream.seek(0)
+    if assinatura != b"%PDF-":
+        return "Este arquivo não é um PDF válido (o conteúdo não é de PDF, mesmo com a extensão .pdf)."
+    return None
+
+
+def arquivo_para_api(arq):
+    if not arq or not arq.filename:
+        return None
+    nome = secure_filename(arq.filename) or "tcc.pdf"
+    return {"arquivo": (nome if nome.lower().endswith(".pdf") else nome + ".pdf", arq.stream, "application/pdf")}
+
+
+@app.route("/tccs/novo", methods=["GET", "POST"])
+@app.route("/tccs/<int:id_>/editar", methods=["GET", "POST"])
+def form_tcc(id_=None):
+    if request.method == "GET":
+        tcc = api.chamar("GET", f"tccs/{id_}") if id_ else {"status": "0"}
+        return render_template("tcc_form.html", tcc=tcc, id_=id_, alunos=opcoes("alunos"),
+                               professores=opcoes("professores"))
+
+    campos = [c for c in CAMPOS_TCC if not (id_ and c == "status")]  # Na edição, o status tem rota própria.
+    dados = {c: request.form.get(c, "").strip() for c in campos if c != "arquivo"}
+    if not id_:
+        dados["status"] = dados["status"] or "0"
+    erros = validar_tcc(dados)
+    arquivo = request.files.get("arquivo")
+    if erro_pdf := validar_pdf(arquivo):
+        erros["arquivo"] = erro_pdf
+    if erros:
+        return erros_form(campos, erros)
+    try:
+        if id_:
+            tcc = api.chamar("PATCH", f"tccs/{id_}", data=dados, files=arquivo_para_api(arquivo))
+        else:
+            tcc = api.chamar("POST", "tccs", data=dados, files=arquivo_para_api(arquivo))
+    except ApiError as e:
+        if not e.campos:
+            raise
+        return erros_form(campos, e.campos)
+    return ir_para(f"/tccs/{tcc['id']}", "TCC atualizado com sucesso." if id_ else "TCC cadastrado com sucesso.")
+
+
+def resposta_status(id_, status_, msg, codigo, tipo):
+    resp = make_response(render_template("_status.html", id_=id_, status=status_), codigo)
+    return gatilho_toast(resp, msg, tipo)
+
+
+@app.patch("/tccs/<int:id_>/status")
+def mudar_status(id_):
+    novo, anterior = request.form.get("status", ""), request.form.get("anterior", "")
+    if novo not in STATUS:
+        return resposta_status(id_, anterior, "Status inválido.", 422, "erro")
+    try:
+        api.chamar("PATCH", f"tccs/{id_}", data={"status": novo})
+    except ApiError as e:
+        # Retorna o select com o valor anterior.
+        return resposta_status(id_, anterior, f"Status não alterado. {e.mensagem}", codigo_http(e), "erro")
+    return resposta_status(id_, novo, f"Status alterado para “{STATUS[novo]}”.", 200, "sucesso")
+
+
+@app.get("/tccs/<int:id_>/pdf")
+def ver_pdf(id_):
+    tcc = api.chamar("GET", f"tccs/{id_}")
+    if not tcc.get("arquivo"):
+        raise ApiError("Este TCC ainda não tem PDF enviado.", 404)
+    conteudo = api.baixar(tcc["arquivo"])
+    nome = unquote(urlparse(tcc["arquivo"]).path.rsplit("/", 1)[-1]) or f"tcc-{id_}.pdf"
+    return send_file(io.BytesIO(conteudo), mimetype="application/pdf",
+                     as_attachment=bool(request.args.get("baixar")), download_name=nome)
+
+
+@app.post("/tccs/<int:id_>/pdf")
+def enviar_pdf(id_):
+    arq = request.files.get("arquivo")
+    erro = validar_pdf(arq) if arq and arq.filename else "Selecione um arquivo PDF."
+    if erro:
+        return erros_form(["arquivo"], {"arquivo": erro})
+    try:
+        api.chamar("PATCH", f"tccs/{id_}", files=arquivo_para_api(arq))
+    except ApiError as e:
+        if not e.campos:
+            raise
+        return erros_form(["arquivo"], e.campos)
+    return ir_para(f"/tccs/{id_}", "PDF enviado com sucesso.")
+
+
+@app.delete("/tccs/<int:id_>/pdf")
+def remover_pdf(id_):
+    api.chamar("PATCH", f"tccs/{id_}", data={"arquivo": ""})
+    return ir_para(f"/tccs/{id_}", "PDF removido.")
+
+
 # Exclusão
 
 PAPEIS_CASCATA = ("orientador", "presidente", "primeiro_membro", "segundo_membro")  # on_delete=CASCADE no backend

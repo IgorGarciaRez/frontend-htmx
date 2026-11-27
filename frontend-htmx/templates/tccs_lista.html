@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_select, paginacao, botao_excluir %}
+{% block titulo %}TCCs{% endblock %}
+{% block conteudo %}
+<div class="cabecalho">
+  <h1>TCCs</h1>
+  <a href="/tccs/novo" role="button">+ Cadastrar TCC</a>
+</div>
+
+{# A busca atualiza apenas #resultados. #}
+<form class="filtros" role="search" action="/tccs" hx-get="/tccs" hx-trigger="input delay:300ms, submit"
+      hx-target="#resultados" hx-select="#resultados" hx-swap="outerHTML" hx-replace-url="true">
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Buscar por título, resumo, palavra-chave, aluno, orientador…" aria-label="Buscar TCCs">
+  <select name="status" aria-label="Filtrar por status">
+    <option value="">Todos os status</option>
+    {% for v, r in STATUS.items() %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ r }}</option>{% endfor %}
+  </select>
+  <select name="tipo" aria-label="Filtrar por tipo">
+    <option value="">Todos os tipos</option>
+    {% for v, r in TIPOS.items() %}<option value="{{ v }}" {% if f.tipo == v %}selected{% endif %}>{{ r }}</option>{% endfor %}
+  </select>
+  <select name="semestre" aria-label="Filtrar por semestre">
+    <option value="">Todos os semestres</option>
+    {% for v, r in SEMESTRES %}<option value="{{ v }}" {% if f.semestre == v %}selected{% endif %}>{{ r }}</option>{% endfor %}
+  </select>
+</form>
+
+<div id="resultados">
+  <p class="contagem">
+    {{ total_itens }} TCC{{ 's' if total_itens != 1 }} encontrado{{ 's' if total_itens != 1 }}
+    {% if filtrando %}· <a href="/tccs">limpar filtros</a>{% endif %}
+  </p>
+  {% if linhas %}
+  <div class="overflow-auto">
+    <table class="striped">
+      <thead>
+        <tr><th>Título</th><th>Aluno</th><th>Orientador</th><th>Tipo</th><th>Semestre</th><th>Status</th><th>PDF</th><th class="acoes">Ações</th></tr>
+      </thead>
+      <tbody>
+        {% for t in linhas %}
+        <tr>
+          <td class="titulo-tcc"><a href="/tccs/{{ t.id }}">{{ t.titulo }}</a></td>
+          <td>{{ t.aluno_nome }}<br><small class="sub">{{ t.curso_nome }}</small></td>
+          <td>{{ t.orientador_nome }}</td>
+          <td>{{ t.tipo_display }}</td>
+          <td>{{ t.semestre_letivo_defesa or '—' }}</td>
+          <td>{{ status_select(t.id, t.status) }}</td>
+          <td>{% if t.arquivo %}<a href="/tccs/{{ t.id }}/pdf" target="_blank" rel="noopener" hx-boost="false">Ver PDF</a>{% else %}<span class="sub">—</span>{% endif %}</td>
+          <td class="acoes"><a href="/tccs/{{ t.id }}/editar">Editar</a> {{ botao_excluir('tccs', t.id) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ paginacao(pagina, total_paginas) }}
+  {% else %}
+  <p class="vazio">Nenhum TCC encontrado{% if filtrando %} com esses filtros{% endif %}.</p>
+  {% endif %}
+</div>
+{% endblock %}
